@@ -274,7 +274,7 @@ details[open] summary::after{content:"–"}
 .w.off{color:#9AA0BC;cursor:default}
 .lvlbadge{font-family:var(--fd);font-weight:800;font-size:15px;background:var(--ink);color:#fff;border-radius:999px;padding:2px 12px}
 .howto{margin:4px 0 8px;padding:7px 11px;background:var(--note);border-left:4px solid var(--astre);border-radius:0 8px 8px 0;font-size:15px;line-height:1.4}
-.howbtn{width:28px;height:28px;border-radius:50%;border:2px solid var(--ink);background:#fff;font-family:var(--fd);font-weight:800;font-size:16px;line-height:1;vertical-align:middle;margin-left:6px}
+.sndbtn{font-size:14px}.howbtn{width:28px;height:28px;border-radius:50%;border:2px solid var(--ink);background:#fff;font-family:var(--fd);font-weight:800;font-size:16px;line-height:1;vertical-align:middle;margin-left:6px}
 .howlist{padding-left:22px;margin:8px 0}.howlist li{margin-bottom:9px}
 .mini-name,.tcg-title,.vname,.qverb{text-transform:capitalize}
 /* emplacements d'album (cartes pas encore trouvées) */
@@ -721,7 +721,7 @@ var ConjEngine = (function () {
   var KEY = "verbetes_v1";
   function copy(o) { return JSON.parse(JSON.stringify(o)); }
   function defaults() {
-    return { name: "", owned: {}, energy: 10, settings: { level: 6, tenses: copy(LEVELS[6].tenses), ps3: true, dys: false, accents: "auto" }, stats: { wins: 0, battles: 0, ans: 0, ok: 0, labo: 0, beaten: {} } };
+    return { name: "", owned: {}, energy: 10, settings: { level: 6, tenses: copy(LEVELS[6].tenses), ps3: true, dys: false, accents: "auto", sound: true }, stats: { wins: 0, battles: 0, ans: 0, ok: 0, labo: 0, beaten: {} } };
   }
   function merge(d, o) {
     for (var x in d) {
@@ -1046,6 +1046,60 @@ var ConjEngine = (function () {
     return h;
   }
 
+
+  /* ---------- sons des combats (synthétisés, aucun fichier) ---------- */
+  var SFX = (function () {
+    var ctx = null, out = null;
+    function C() {
+      try {
+        if (!ctx) { var AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null; ctx = new AC(); out = ctx.createGain(); out.gain.value = 0.55; out.connect(ctx.destination); }
+        if (ctx.state === "suspended") ctx.resume();
+        return ctx;
+      } catch (e) { return null; }
+    }
+    function tone(c, d0, f, dur, type, vol, f2) {
+      var o = c.createOscillator(), g = c.createGain(), t = c.currentTime + d0;
+      o.type = type || "square"; o.frequency.setValueAtTime(f, t);
+      if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + dur);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol || 0.15, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(g); g.connect(out); o.start(t); o.stop(t + dur + 0.05);
+    }
+    function noise(c, d0, dur, vol, freq, kind) {
+      var n = Math.floor(c.sampleRate * dur), buf = c.createBuffer(1, n, c.sampleRate), data = buf.getChannelData(0), i;
+      for (i = 0; i < n; i++) data[i] = Math.random() * 2 - 1;
+      var src = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(), t = c.currentTime + d0;
+      src.buffer = buf; f.type = kind || "lowpass"; f.frequency.value = freq || 1200;
+      g.gain.setValueAtTime(vol || 0.3, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      src.connect(f); f.connect(g); g.connect(out); src.start(t); src.stop(t + dur + 0.02);
+    }
+    function seq(c, d0, notes, step, dur, type, vol) { notes.forEach(function (f, i) { tone(c, d0 + i * step, f, dur, type, vol); }); }
+    var N = { C4: 262, D4: 294, E4: 330, F4: 349, G4: 392, A4: 440, B4: 494, C5: 523, D5: 587, E5: 659, F5: 698, G5: 784, A5: 880, B5: 988, C6: 1047, E6: 1319, G6: 1568 };
+    var LIB = {
+      start: function (c, d) { seq(c, d, [N.C5, N.E5, N.G5], 0.09, 0.1, "square", 0.11); tone(c, d + 0.27, N.C6, 0.3, "square", 0.12); },
+      hit: function (c, d) { noise(c, d, 0.16, 0.4, 1800); tone(c, d, 170, 0.16, "sine", 0.35, 55); },
+      superHit: function (c, d) { noise(c, d, 0.2, 0.45, 2600); tone(c, d, 190, 0.18, "sine", 0.4, 50); tone(c, d + 0.06, N.A5, 0.12, "square", 0.08, 1760); tone(c, d + 0.13, N.E6, 0.18, "square", 0.07, 2640); },
+      weakHit: function (c, d) { noise(c, d, 0.1, 0.22, 500); tone(c, d, 120, 0.13, "sine", 0.22, 80); },
+      miss: function (c, d) { tone(c, d, N.G4, 0.2, "triangle", 0.2, 370); tone(c, d + 0.2, N.E4, 0.45, "triangle", 0.2, 250); },
+      ko: function (c, d) { tone(c, d, 640, 0.65, "sawtooth", 0.1, 70); noise(c, d + 0.6, 0.3, 0.35, 380); },
+      enemy: function (c, d) { noise(c, d, 0.28, 0.22, 900, "bandpass"); tone(c, d, 260, 0.22, "sawtooth", 0.05, 520); },
+      block: function (c, d) { tone(c, d, 1250, 0.28, "triangle", 0.22); tone(c, d + 0.03, 1870, 0.32, "sine", 0.12); },
+      buzz: function (c, d) { tone(c, d, 120, 0.38, "square", 0.12, 100); tone(c, d, 126, 0.38, "square", 0.08, 104); },
+      heal: function (c, d) { seq(c, d, [N.C5, N.E5, N.G5, N.C6, N.E6], 0.07, 0.22, "sine", 0.16); },
+      potion: function (c, d) { tone(c, d, 380, 0.07, "sine", 0.18, 820); tone(c, d + 0.09, 460, 0.07, "sine", 0.16, 980); tone(c, d + 0.19, 540, 0.09, "sine", 0.15, 1200); },
+      swap: function (c, d) { tone(c, d, 280, 0.2, "triangle", 0.16, 950); noise(c, d, 0.18, 0.12, 2500, "highpass"); },
+      evolve: function (c, d) { seq(c, d, [N.C5, N.E5, N.G5, N.C6, N.E5, N.G5, N.C6, N.E6, N.G6], 0.06, 0.18, "triangle", 0.13); },
+      win: function (c, d) { seq(c, d, [N.G4, N.C5, N.E5, N.G5], 0.11, 0.12, "square", 0.12); tone(c, d + 0.48, N.E5, 0.14, "square", 0.12); tone(c, d + 0.62, N.G5, 0.12, "square", 0.12); tone(c, d + 0.76, N.C6, 0.6, "square", 0.13); tone(c, d + 0.76, N.E5, 0.6, "triangle", 0.1); },
+      lose: function (c, d) { seq(c, d, [N.G4, N.F4, N.E4], 0.28, 0.3, "triangle", 0.18); tone(c, d + 0.84, N.D4, 0.8, "triangle", 0.18, 200); }
+    };
+    function play(name, delay) {
+      if (!S || !S.settings || S.settings.sound === false) return;
+      var c = C(); if (!c || !LIB[name]) return;
+      try { LIB[name](c, delay || 0); } catch (e) {}
+    }
+    return { play: play, unlock: C };
+  })();
+  function sfxStrike(av, dv, delay) { var m = typeMult(av.type, dv.type); SFX.play(m > 1 ? "superHit" : (m < 1 ? "weakHit" : "hit"), delay); if (B.ko !== null) SFX.play("ko", (delay || 0) + 0.35); }
+
   /* ---------- combat ---------- */
   function vBattle() {
     if (!B) B = { phase: "setup" };
@@ -1148,7 +1202,7 @@ var ConjEngine = (function () {
       return '<div class="msg">' + B.msg + '</div><div class="row-btns"><button class="btn primary" id="contBtn" data-act="bNext">Continuer</button></div>';
     }
     if (B.sub === "choose") {
-      h += '<div class="turnlbl">' + who + ' <button class="howbtn" data-act="bHow" aria-label="Comment jouer">?</button></div>';
+      h += '<div class="turnlbl">' + who + ' <button class="howbtn" data-act="bHow" aria-label="Comment jouer">?</button><button class="howbtn sndbtn" data-act="sndTog" aria-label="' + (S.settings.sound === false ? "Activer les sons" : "Couper les sons") + '">' + (S.settings.sound === false ? "🔇" : "🔊") + '</button></div>';
       h += '<p class="howto">Choisis un temps. Ta Verbête <b>' + esc(v.inf) + '</b> attaquera si tu conjugues bien ce verbe à ce temps. Plus le temps est difficile, plus il fait de dégâts.</p>';
       if (B.msg) h += '<p class="msg muted" style="margin:0 0 6px">' + B.msg + "</p>";
       if (s.hint) h += '<p class="small" style="margin:0"><b>🧪 Potion active :</b> un indice s’affichera pendant ta prochaine attaque.</p>';
@@ -1204,6 +1258,7 @@ var ConjEngine = (function () {
     B.phase = "end"; B.winner = winner;
     if (B.rewarded) return;
     B.rewarded = true; S.stats.battles++;
+    SFX.play(B.mode === "duo" || winner === 0 ? "win" : "lose", 0.5);
     var gain;
     if (B.mode === "ai") { if (winner === 0) { gain = DIFF[B.diff].gain; S.stats.wins++; B.firstWin = DIFF[B.diff].master && !S.stats.beaten[DIFF[B.diff].id]; if (DIFF[B.diff].master) S.stats.beaten[DIFF[B.diff].id] = 1; } else gain = 2; }
     else gain = 4;
@@ -1298,6 +1353,7 @@ var ConjEngine = (function () {
     CE.ORDER.forEach(function (t) { h += '<div class="toggle"><span>' + CE.TENSES[t].label + "</span>" + swHTML(!!st.tenses[t], "tTog", ' data-t="' + t + '" aria-label="' + CE.TENSES[t].label + '"') + "</div>"; });
     h += '<div class="toggle"><span>Passé simple : seulement il/elle et ils/elles</span>' + swHTML(st.ps3, "ps3Tog", ' aria-label="Passé simple aux troisièmes personnes"') + "</div></div>";
     h += '<div class="panel"><h2>Accessibilité</h2><div class="toggle"><span>Police Lexend et espacement élargi</span>' + swHTML(st.dys, "dysTog", ' aria-label="Mode lecture facilitée"') + "</div>";
+    h += '<div class="toggle"><span>Sons des combats</span>' + swHTML(st.sound !== false, "sndTog", ' aria-label="Sons des combats"') + "</div>";
     h += '<div style="padding-top:8px"><b>Lettres accentuées sous la réponse</b><div class="chips" style="margin:6px 0 4px">';
     [["auto", "Automatique"], ["on", "Toujours visibles"], ["button", "Derrière un bouton"], ["off", "Masquées"]].forEach(function (o) { h += '<button class="chip' + (accMode() === o[0] ? " on" : "") + '" data-act="accSet" data-m="' + o[0] + '">' + o[1] + "</button>"; });
     h += '</div><p class="small muted" style="margin:0">Automatique : visibles sur ordinateur, derrière un bouton sur téléphone et tablette (leur clavier propose déjà les accents par appui long).</p></div></div>';
@@ -1405,7 +1461,7 @@ var ConjEngine = (function () {
   A.bPickOk = function () {
     if (B.picks[B.pickFor].length !== 3) return;
     if (B.mode === "duo" && B.pickFor === 0) { B.pickFor = 1; render(); window.scrollTo(0, 0); return; }
-    startFight(); render(); window.scrollTo(0, 0);
+    startFight(); SFX.play("start"); render(); window.scrollTo(0, 0);
   };
   A.bAtk = function (el) {
     var t = el.getAttribute("data-t");
@@ -1421,9 +1477,11 @@ var ConjEngine = (function () {
       S.stats.ok++; S.energy++;
       var evo = addXP(v.id, 1);
       msg = '<div class="verdict" style="color:var(--ok)">Touché !</div><div class="bigline">' + lineHTML(v, t, p) + "</div><p>" + esc(v.inf) + " inflige <b>" + dmg + " dégâts</b>." + effTxt(v, ov) + hit(1 - B.turn, dmg) + " +1 💧</p>";
-      if (evo) { s.cards[s.active].stage = evo; msg += '<div class="evo"><span class="evo-pic">' + creature(v, false, evo) + '</span>✨ ' + esc(nameOf(v, evo - 1)) + " évolue en " + esc(nameOf(v, evo)) + " !</div>"; }
+      sfxStrike(v, ov, 0);
+      if (evo) { SFX.play("evolve", B.ko !== null ? 1.1 : 0.4); s.cards[s.active].stage = evo; msg += '<div class="evo"><span class="evo-pic">' + creature(v, false, evo) + '</span>✨ ' + esc(nameOf(v, evo - 1)) + " évolue en " + esc(nameOf(v, evo)) + " !</div>"; }
     } else {
       msg = '<div class="verdict" style="color:var(--ko)">Raté !</div><p style="margin:4px 0">Ta réponse : <s>' + esc(val) + '</s></p><div class="bigline">Il fallait : ' + lineHTML(v, t, p) + '</div><div class="mn-note"><b>Pouvoir mnémo</b><br>' + esc(TMN[t].key) + "</div>";
+      SFX.play("miss");
     }
     save(); B.msg = msg; B.sub = "msg"; render();
   };
@@ -1435,7 +1493,7 @@ var ConjEngine = (function () {
     }
     B.turn = 1 - B.turn; B.hit = null;
     var prevMsg = "";
-    if (B.mode === "ai" && B.turn === 1) { aiTurn(); render(); return; }
+    if (B.mode === "ai" && B.turn === 1) { aiTurn(); SFX.play("enemy"); render(); return; }
     B.msg = prevMsg; B.sub = "choose"; render();
   };
   A.bDef = function (el) {
@@ -1445,6 +1503,10 @@ var ConjEngine = (function () {
     else if (a.right && said === "err") msg = '<div class="verdict" style="color:var(--ko)">Contre ratée !</div><p>La forme était correcte :</p><div class="bigline">' + correct + "</div><p>Tu subis <b>" + (dmg + 10) + " dégâts</b> (10 de plus pour la fausse alerte)." + hit(0, dmg + 10) + "</p>";
     else if (!a.right && said === "err") { S.energy++; msg = '<div class="verdict" style="color:var(--ok)">Erreur repérée !</div><p>« ' + esc(a.form) + " » était faux. Il fallait :</p><div class=\"bigline\">" + correct + "</div><p>L’attaque échoue et ta contre-attaque inflige <b>15 dégâts</b>." + hit(1, 15) + " +1 💧</p>"; }
     else msg = '<div class="verdict" style="color:#B07800">Attention, c’était faux !</div><p>« ' + esc(a.form) + " » contenait une erreur. Il fallait :</p><div class=\"bigline\">" + correct + "</div><p>L’attaque échoue quand même, mais tu as manqué une contre-attaque.</p>";
+    if (a.right && said === "ok") sfxStrike(av, mv, 0);
+    else if (a.right) { SFX.play("buzz"); sfxStrike(av, mv, 0.3); }
+    else if (said === "err") { SFX.play("block"); SFX.play("hit", 0.25); if (B.ko !== null) SFX.play("ko", 0.6); }
+    else SFX.play("miss");
     save(); B.msg = msg; B.sub = "msg"; render();
   };
   A.bAna = function () {
@@ -1456,6 +1518,7 @@ var ConjEngine = (function () {
     var i = +el.getAttribute("data-i"), sent = SENTS[B.ana.si], tok = sent[i], ok = tok.n === B.ana.target, s = cur(), c = s.cards[s.active], msg;
     if (ok) { var heal = Math.min(20, c.max - c.hp); c.hp += heal; S.energy++; save(); msg = '<div class="verdict" style="color:var(--ok)">Exact !</div><p>« ' + esc(tok.w) + " » est " + NMAP[tok.n].art + ". " + esc(VMAP[c.id].inf) + " récupère <b>" + heal + " PV</b>. +1 💧</p>"; }
     else msg = '<div class="verdict" style="color:var(--ko)">Non…</div><p>« ' + esc(tok.w) + " » est " + NMAP[tok.n].art + ", pas " + NMAP[B.ana.target].art + ".</p>";
+    SFX.play(ok ? "heal" : "miss");
     msg += '<p class="small muted" style="margin-bottom:0">La phrase coloriée :</p>' + sentHTML(sent, function (t) { return { color: NMAP[t.n].color }; }, null, "small");
     msg += '<div class="mn-note"><b>' + NMAP[B.ana.target].label + "</b> : " + esc(NMAP[B.ana.target].mn) + "</div>";
     B.msg = msg; B.sub = "msg"; render();
@@ -1463,11 +1526,11 @@ var ConjEngine = (function () {
   A.bHow = function () {
     modal('<h2 style="margin-right:44px">Comment jouer&nbsp;?</h2><ol class="howlist"><li><b>Choisis un temps.</b> Chaque bouton est une attaque. Le nombre indique les dégâts.</li><li><b>Conjugue le verbe de ta carte</b> à ce temps, avec le pronom affiché. Juste = l’adversaire perd des PV. Faux = tu rates, et la bonne réponse s’affiche.</li><li><b>Quand l’adversaire attaque,</b> il peut se tromper exprès. Si tu vois une erreur, touche « Erreur, je contre ! » : tu bloques et tu le blesses. Si sa forme est juste, touche « Correcte ».</li><li><b>Les types comptent :</b> 🔥 Braise bat 🌿 Sève, qui bat 💎 Cristal, qui bat 🔥 Braise. Super efficace = dégâts ×1,5.</li><li><b>Bonus :</b> 🔍 Analyse soigne ta carte si tu trouves la nature d’un mot, 🧪 Potion mnémo affiche un indice, 🔄 Changer fait entrer une autre carte.</li><li><b>Pour gagner,</b> mets K.O. les 3 cartes de l’adversaire.</li></ol><div class="row-btns"><button class="btn primary" data-act="close">J’ai compris</button></div>');
   };
-  A.bPot = function () { var s = cur(); if (s.potions < 1 || s.hint) return; s.potions--; s.hint = true; B.msg = "🧪 Potion bue ! Choisis ton attaque."; render(); };
+  A.bPot = function () { var s = cur(); if (s.potions < 1 || s.hint) return; s.potions--; s.hint = true; SFX.play("potion"); B.msg = "🧪 Potion bue ! Choisis ton attaque."; render(); };
   A.bSw = function () { B.sub = "switch"; render(); };
-  A.bSwTo = function (el) { var s = cur(); s.active = +el.getAttribute("data-i"); B.msg = "<p><b>" + esc(act(s).inf) + "</b> entre dans l’arène !</p>"; B.sub = "msg"; B.hit = null; render(); };
+  A.bSwTo = function (el) { var s = cur(); s.active = +el.getAttribute("data-i"); SFX.play("swap"); B.msg = "<p><b>" + esc(act(s).inf) + "</b> entre dans l’arène !</p>"; B.sub = "msg"; B.hit = null; render(); };
   A.bCancel = function () { B.sub = "choose"; render(); };
-  A.bAgain = function () { startFight(); render(); window.scrollTo(0, 0); };
+  A.bAgain = function () { startFight(); SFX.play("start"); render(); window.scrollTo(0, 0); };
   A.bNewTeam = function () { B = { phase: "pick", mode: B.mode, diff: B.diff, picks: [[], []], pickFor: 0 }; render(); };
 
   /* labo */
@@ -1503,6 +1566,7 @@ var ConjEngine = (function () {
   A.level = function (el) { var l = +el.getAttribute("data-l"); setLevel(l); render(); toast("Niveau " + LEVELS[l].label + " activé."); };
   A.onbLevel = function (el) { U.onb.name = byId("onbName").value; setLevel(+el.getAttribute("data-l")); render(); };
   A.ps3Tog = function () { S.settings.ps3 = !S.settings.ps3; save(); render(); };
+  A.sndTog = function () { S.settings.sound = S.settings.sound === false; save(); if (S.settings.sound) SFX.play("block"); render(); };
   A.dysTog = function () { S.settings.dys = !S.settings.dys; save(); render(); };
   A["export"] = function () {
     try {
