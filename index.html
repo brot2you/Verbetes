@@ -799,7 +799,7 @@ var ConjEngine = (function () {
   function lineHTML(v, t, p) {
     var f = CE.get(v, t, p); if (!f) return "";
     var pr = CE.pron(t, p, CE.str(f));
-    return (pr ? '<span class="pr">' + esc(pr) + "</span>" + (pr.slice(-1) === "'" ? "" : " ") : "") + formHTML(f) + (t === "ipv" ? " !" : "");
+    return (t === "ipv" ? '<span class="pr ghost">(' + esc(CE.PERS[p]) + ")</span> " : "") + (pr ? '<span class="pr">' + esc(pr) + "</span>" + (pr.slice(-1) === "'" ? "" : " ") : "") + formHTML(f) + (t === "ipv" ? " !" : "");
   }
   function tableHTML(v, t, hl) {
     var label = CE.TENSES[t].label;
@@ -1271,6 +1271,7 @@ var ConjEngine = (function () {
       h += '<p class="howto">C’est à ton adversaire de jouer. Vérifie sa conjugaison : s’il s’est trompé et que tu le repères, tu bloques l’attaque et tu contre-attaques. Attention, accuser une forme juste te coûte 10 PV de plus.</p>';
       h += "<p style=\"margin:0\">" + esc(v.inf) + " attaque avec <b>" + CE.TENSES[a.t].label + "</b>&nbsp;:</p>";
       h += '<div class="aiform">' + (a.t === "ipv" ? '<span class="pr ghost">(' + CE.PERS[a.p] + ")</span> " : '<span class="pr">' + esc(apr) + "</span>" + (apr.slice(-1) === "'" ? "" : " ")) + '<span class="vb">' + esc(a.form) + "</span>" + (a.t === "ipv" ? " !" : "") + "</div>";
+      if (a.t === "ipv") h += '<p class="small muted" style="margin:4px 0 0">Impératif = un ordre, sans pronom sujet. « (' + esc(CE.PERS[a.p]) + ') » indique seulement à qui on parle.</p>';
       h += '<p style="margin:0">Sa conjugaison est-elle correcte&nbsp;?</p><div class="row-btns"><button class="btn" data-act="bDef" data-s="ok">✓ Correcte</button><button class="btn danger" data-act="bDef" data-s="err">✗ Erreur, je contre !</button></div>';
       return h;
     }
@@ -1536,6 +1537,7 @@ var ConjEngine = (function () {
     else if (a.right) { SFX.play("buzz"); sfxStrike(av, mv, 0.3); }
     else if (said === "err") { SFX.play("block"); SFX.play("hit", 0.25); if (B.ko !== null) SFX.play("ko", 0.6); }
     else SFX.play("miss");
+    if (!a.right) msg += '<div class="mn-note"><b>Pouvoir mnémo</b><br>' + esc(TMN[a.t].key) + "</div>";
     save(); B.msg = msg; B.sub = "msg"; render();
   };
   A.bAna = function () {
