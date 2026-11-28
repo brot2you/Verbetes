@@ -1050,13 +1050,34 @@ var ConjEngine = (function () {
   /* ---------- sons des combats (synthétisés, aucun fichier) ---------- */
   var SFX = (function () {
     var ctx = null, out = null;
+    var keep = null, unlocked = false;
     function C() {
       try {
-        if (!ctx) { var AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null; ctx = new AC(); out = ctx.createGain(); out.gain.value = 0.55; out.connect(ctx.destination); }
-        if (ctx.state === "suspended") ctx.resume();
+        if (!ctx) {
+          try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch (e) {}
+          var AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null;
+          ctx = new AC(); out = ctx.createGain(); out.gain.value = 0.6; out.connect(ctx.destination);
+        }
+        if (ctx.state !== "running") ctx.resume();
         return ctx;
       } catch (e) { return null; }
     }
+    /* iPhone/iPad : le Web Audio est coupé par le bouton silencieux et reste muet tant qu’il n’a pas été
+       « réveillé » pendant un geste de l’élève. On le réveille au premier toucher, avec un son vide. */
+    function unlock() {
+      if (S && S.settings && S.settings.sound === false) return;
+      var c = C(); if (!c) return;
+      try { var b = c.createBuffer(1, 1, 22050), src = c.createBufferSource(); src.buffer = b; src.connect(c.destination); src.start(0); } catch (e) {}
+      if (!navigator.audioSession && !keep) {
+        try { keep = new Audio("data:audio/wav;base64,UklGRvQHAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YdAHAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA=="); keep.loop = true; keep.setAttribute("playsinline", ""); keep.volume = 0.01; var pr = keep.play(); if (pr && pr.catch) pr.catch(function () {}); } catch (e) { keep = null; }
+      }
+      unlocked = true;
+    }
+    ["pointerdown", "touchend", "keydown", "click"].forEach(function (ev) { document.addEventListener(ev, unlock, true); });
+    document.addEventListener("visibilitychange", function () {
+      if (document.hidden) { if (keep) keep.pause(); if (ctx && ctx.suspend) ctx.suspend(); }
+      else if (unlocked && !(S && S.settings && S.settings.sound === false)) { if (ctx) ctx.resume(); if (keep) { var pr = keep.play(); if (pr && pr.catch) pr.catch(function () {}); } }
+    });
     function tone(c, d0, f, dur, type, vol, f2) {
       var o = c.createOscillator(), g = c.createGain(), t = c.currentTime + d0;
       o.type = type || "square"; o.frequency.setValueAtTime(f, t);
@@ -1089,6 +1110,12 @@ var ConjEngine = (function () {
       swap: function (c, d) { tone(c, d, 280, 0.2, "triangle", 0.16, 950); noise(c, d, 0.18, 0.12, 2500, "highpass"); },
       evolve: function (c, d) { seq(c, d, [N.C5, N.E5, N.G5, N.C6, N.E5, N.G5, N.C6, N.E6, N.G6], 0.06, 0.18, "triangle", 0.13); },
       win: function (c, d) { seq(c, d, [N.G4, N.C5, N.E5, N.G5], 0.11, 0.12, "square", 0.12); tone(c, d + 0.48, N.E5, 0.14, "square", 0.12); tone(c, d + 0.62, N.G5, 0.12, "square", 0.12); tone(c, d + 0.76, N.C6, 0.6, "square", 0.13); tone(c, d + 0.76, N.E5, 0.6, "triangle", 0.1); },
+      tap: function (c, d) { tone(c, d, 880, 0.05, "square", 0.06, 660); },
+      good: function (c, d) { tone(c, d, N.E5, 0.09, "square", 0.1); tone(c, d + 0.08, N.A5, 0.18, "square", 0.1); },
+      pack: function (c, d) { noise(c, d, 0.35, 0.25, 1500, "bandpass"); seq(c, d + 0.15, [N.C5, N.G5, N.C6], 0.06, 0.15, "triangle", 0.1); },
+      flip: function (c, d) { noise(c, d, 0.08, 0.25, 3000, "highpass"); tone(c, d, 500, 0.08, "triangle", 0.08, 900); },
+      rare: function (c, d) { seq(c, d + 0.08, [N.E5, N.G5, N.B5, N.E6], 0.07, 0.25, "triangle", 0.12); },
+      legend: function (c, d) { seq(c, d + 0.08, [N.C5, N.E5, N.G5, N.C6, N.E6, N.G6, N.E6, N.G6], 0.08, 0.3, "square", 0.1); tone(c, d + 0.72, N.C6, 0.9, "triangle", 0.12); },
       lose: function (c, d) { seq(c, d, [N.G4, N.F4, N.E4], 0.28, 0.3, "triangle", 0.18); tone(c, d + 0.84, N.D4, 0.8, "triangle", 0.18, 200); }
     };
     function play(name, delay) {
@@ -1096,7 +1123,8 @@ var ConjEngine = (function () {
       var c = C(); if (!c || !LIB[name]) return;
       try { LIB[name](c, delay || 0); } catch (e) {}
     }
-    return { play: play, unlock: C };
+    function off() { if (keep) keep.pause(); if (ctx && ctx.suspend) ctx.suspend(); }
+    return { play: play, unlock: unlock, off: off };
   })();
   function sfxStrike(av, dv, delay) { var m = typeMult(av.type, dv.type); SFX.play(m > 1 ? "superHit" : (m < 1 ? "weakHit" : "hit"), delay); if (B.ko !== null) SFX.play("ko", (delay || 0) + 0.35); }
 
@@ -1353,7 +1381,7 @@ var ConjEngine = (function () {
     CE.ORDER.forEach(function (t) { h += '<div class="toggle"><span>' + CE.TENSES[t].label + "</span>" + swHTML(!!st.tenses[t], "tTog", ' data-t="' + t + '" aria-label="' + CE.TENSES[t].label + '"') + "</div>"; });
     h += '<div class="toggle"><span>Passé simple : seulement il/elle et ils/elles</span>' + swHTML(st.ps3, "ps3Tog", ' aria-label="Passé simple aux troisièmes personnes"') + "</div></div>";
     h += '<div class="panel"><h2>Accessibilité</h2><div class="toggle"><span>Police Lexend et espacement élargi</span>' + swHTML(st.dys, "dysTog", ' aria-label="Mode lecture facilitée"') + "</div>";
-    h += '<div class="toggle"><span>Sons des combats</span>' + swHTML(st.sound !== false, "sndTog", ' aria-label="Sons des combats"') + "</div>";
+    h += '<div class="toggle"><span>Sons (navigation, boosters, entraînement, combats)</span>' + swHTML(st.sound !== false, "sndTog", ' aria-label="Sons"') + "</div>";
     h += '<div style="padding-top:8px"><b>Lettres accentuées sous la réponse</b><div class="chips" style="margin:6px 0 4px">';
     [["auto", "Automatique"], ["on", "Toujours visibles"], ["button", "Derrière un bouton"], ["off", "Masquées"]].forEach(function (o) { h += '<button class="chip' + (accMode() === o[0] ? " on" : "") + '" data-act="accSet" data-m="' + o[0] + '">' + o[1] + "</button>"; });
     h += '</div><p class="small muted" style="margin:0">Automatique : visibles sur ordinateur, derrière un bouton sur téléphone et tablette (leur clavier propose déjà les accents par appui long).</p></div></div>';
@@ -1382,7 +1410,7 @@ var ConjEngine = (function () {
 
   /* ---------- actions ---------- */
   var A = {};
-  A.go = function (el) { go(el.getAttribute("data-v")); };
+  A.go = function (el) { SFX.play("tap"); go(el.getAttribute("data-v")); };
   A.close = function () { closeModal(); };
   A.confirmOk = function () { var f = U.confirmFn; U.confirmFn = null; closeModal(); if (f) f(); };
   A.starter = function (el) { U.onb.name = byId("onbName").value; U.onb.starter = el.getAttribute("data-id"); render(); };
@@ -1399,8 +1427,8 @@ var ConjEngine = (function () {
   A.card = function (el) { cardModal(el.getAttribute("data-id"), "card"); };
   A.cardtab = function (el) { cardModal(el.getAttribute("data-id"), el.getAttribute("data-tab")); };
   A.locked = function (el) { var v = VMAP[el.getAttribute("data-id")]; toast(v && !avail(v) ? "Cette carte arrive en " + v.lvl + "e. Elle n’apparaît pas encore dans les boosters." : "Carte pas encore trouvée. Ouvre des boosters pour la découvrir !"); };
-  A.booster = function () { openBooster(); };
-  A.flip = function (el) { var i = +el.getAttribute("data-i"); if (!U.packOpen[i]) { U.packOpen[i] = true; el.classList.add("open"); } };
+  A.booster = function () { var e = S.energy; openBooster(); if (S.energy < e) SFX.play("pack"); };
+  A.flip = function (el) { var i = +el.getAttribute("data-i"); if (!U.packOpen[i]) { U.packOpen[i] = true; el.classList.add("open"); var r = VMAP[U.pack[i].id].rar; SFX.play("flip"); if (r === "L") SFX.play("legend"); else if (r === "E") SFX.play("rare"); } };
   A.trainVerb = function (el) { T = newTrain(el.getAttribute("data-id")); go("train"); };
   A.acc = function (el) {
     var a = byId("ans"); if (!a) return;
@@ -1438,6 +1466,7 @@ var ConjEngine = (function () {
     var v = VMAP[T.q.v], ok = CE.check(v, T.q.t, T.q.p, val), evo = false;
     S.stats.ans++;
     if (ok) { T.ok++; S.stats.ok++; S.energy++; evo = addXP(v.id, 1); }
+    SFX.play(ok ? "good" : "miss"); if (evo) SFX.play("evolve", 0.35);
     T.last = { ok: ok, val: val, evo: evo }; save(); T.phase = "fb"; render();
   };
   A.tNext = function () { T.i++; if (T.i >= T.n) T.phase = "end"; else { nextQ(); T.phase = "q"; } render(); };
@@ -1549,7 +1578,7 @@ var ConjEngine = (function () {
     sent.forEach(function (tok, i) { if (natOn(tok.n) && laboBad(i, tok)) bad++; });
     L.tries++; L.checked = true;
     if (!bad) {
-      if (!L.rewarded) { var g = L.tries === 1 ? 3 : 1; S.energy += g; S.stats.labo++; L.rewarded = true; L.msg = "Parfait ! +" + g + " 💧"; save(); }
+      if (!L.rewarded) { var g = L.tries === 1 ? 3 : 1; S.energy += g; S.stats.labo++; L.rewarded = true; SFX.play("good"); L.msg = "Parfait ! +" + g + " 💧"; save(); }
     } else L.msg = bad + (bad > 1 ? " mots à revoir" : " mot à revoir") + " : ils sont entourés en pointillés.";
     render();
   };
@@ -1566,7 +1595,7 @@ var ConjEngine = (function () {
   A.level = function (el) { var l = +el.getAttribute("data-l"); setLevel(l); render(); toast("Niveau " + LEVELS[l].label + " activé."); };
   A.onbLevel = function (el) { U.onb.name = byId("onbName").value; setLevel(+el.getAttribute("data-l")); render(); };
   A.ps3Tog = function () { S.settings.ps3 = !S.settings.ps3; save(); render(); };
-  A.sndTog = function () { S.settings.sound = S.settings.sound === false; save(); if (S.settings.sound) SFX.play("block"); render(); };
+  A.sndTog = function () { S.settings.sound = S.settings.sound === false; save(); if (S.settings.sound) { SFX.unlock(); SFX.play("good"); } else SFX.off(); render(); };
   A.dysTog = function () { S.settings.dys = !S.settings.dys; save(); render(); };
   A["export"] = function () {
     try {
